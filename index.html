@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Nachzeichnen</title>
+<meta name="claude:search" content="Kamera-App zum Nachzeichnen: Das Live-Bild der Handykamera wird angezeigt und ein eigenes Bild halbtransparent darübergelegt, damit man Umrisse auf Papier abpausen kann. Bild verschieben, zoomen und drehen mit zwei Fingern, Deckkraft regeln, Umriss-Modus mit Kantenerkennung, Raster und Sperre. Ähnlich wie eine Camera-Lucida- oder AR-Tracing-App.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#141416">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Nachzeichnen">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+:root{color-scheme:dark;--ink:#fff;--dim:#b9b9bf;--panel:rgba(22,22,26,.78);--line:rgba(255,255,255,.14);--acc:#ff5b35;
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;background:#000;color:var(--ink);
+  font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+#stage{position:fixed;inset:0;overflow:hidden;touch-action:none;background:#0c0c0e}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#cam.mirror{transform:scaleX(-1)}
+#ov{position:absolute;left:50%;top:50%;transform-origin:0 0;pointer-events:none;will-change:transform}
+#grid{position:absolute;inset:0;pointer-events:none;display:none;
+  background-image:linear-gradient(rgba(255,255,255,.45) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.45) 1px,transparent 1px);
+  background-size:calc(100% / 3) calc(100% / 3);background-position:-1px -1px}
+#grid.on{display:block}
+
+/* Hinweis oben */
+#hint{position:fixed;top:calc(var(--st) + 12px);left:50%;transform:translateX(-50%);max-width:calc(100% - 32px);
+  padding:8px 14px;border-radius:999px;background:var(--panel);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  font-size:14px;color:var(--dim);text-align:center;transition:opacity .4s;pointer-events:none}
+#hint.off{opacity:0}
+
+/* Leiste unten */
+#ui{position:fixed;left:0;right:0;bottom:0;padding:0 max(12px,var(--sr)) calc(12px + var(--sb)) max(12px,var(--sl));
+  display:flex;flex-direction:column;align-items:center;gap:10px;transition:transform .3s,opacity .3s}
+#ui.hide{transform:translateY(30px);opacity:0;pointer-events:none}
+.card{width:100%;max-width:560px;background:var(--panel);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);
+  border:1px solid var(--line);border-radius:22px}
+#bar{display:flex;align-items:center;gap:4px;padding:6px}
+.ib{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;flex:none}
+.ib:active{background:rgba(255,255,255,.12)}
+.ib.on{background:var(--acc);color:#fff}
+.op{flex:1;display:flex;align-items:center;gap:8px;padding:0 6px}
+.op output{width:42px;text-align:right;font-variant-numeric:tabular-nums;font-size:15px;color:var(--dim)}
+
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:44px;background:none;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:rgba(255,255,255,.25)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-11px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:rgba(255,255,255,.25)}
+input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;background:#fff}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+#more{padding:14px 16px 8px;display:none;max-height:calc(100dvh - 200px - var(--st));overflow-y:auto}
+#more.open{display:block}
+.row{display:flex;align-items:center;gap:12px;min-height:48px}
+.row>span{width:92px;flex:none;color:var(--dim);font-size:15px}
+.seg{flex:1;display:flex;background:rgba(255,255,255,.08);border-radius:12px;padding:3px}
+.seg button{flex:1;height:40px;border-radius:9px;font-size:15px;color:var(--dim)}
+.seg button.on{background:#fff;color:#111;font-weight:600}
+.sw{display:flex;gap:10px}
+.sw button{width:36px;height:36px;border-radius:50%;border:2px solid rgba(255,255,255,.3)}
+.sw button.on{outline:3px solid var(--acc);outline-offset:2px}
+.tg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:8px 0}
+.tg button{height:64px;white-space:nowrap;border-radius:14px;background:rgba(255,255,255,.08);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:13px;color:var(--dim)}
+.tg button.on{background:var(--acc);color:#fff}
+.tg button[hidden]{display:none}
+.tg button:disabled{opacity:.35}
+
+/* Startbildschirm */
+#start{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;justify-content:flex-end;
+  padding:calc(24px + var(--st)) max(24px,var(--sr)) calc(28px + var(--sb)) max(24px,var(--sl));
+  background:radial-gradient(120% 70% at 50% 25%,#2a2a31 0%,#121215 60%,#0b0b0d 100%)}
+#start.gone{display:none}
+#start .art{flex:1;display:grid;place-items:center;min-height:0}
+#start .art svg{width:min(78vw,340px);height:auto;stroke:none}
+#start h1{font-size:40px;line-height:1.05;margin:0 0 10px;font-weight:700;letter-spacing:-.02em}
+#start p{margin:0 0 22px;color:var(--dim);max-width:34em}
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;max-width:420px;height:56px;border-radius:16px;font-size:17px;font-weight:600}
+.btn.pri{background:var(--acc);color:#fff}
+.btn.sec{background:rgba(255,255,255,.1);margin-top:10px}
+.btn[hidden]{display:none}
+#err{display:none;margin:0 0 16px;padding:12px 14px;border-radius:14px;background:rgba(255,91,53,.15);color:#ffd2c6;font-size:15px}
+#err.show{display:block}
+
+/* Schloss-Knopf, wenn Leiste ausgeblendet */
+#peek{position:fixed;right:calc(14px + var(--sr));bottom:calc(14px + var(--sb));width:52px;height:52px;border-radius:50%;
+  background:var(--panel);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);display:none;place-items:center;border:1px solid var(--line)}
+#peek.show{display:grid}
+#file{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <video id="cam" playsinline muted autoplay></video>
+  <canvas id="ov"></canvas>
+  <div id="grid"></div>
+</div>
+
+<div id="hint">Ein Finger: verschieben · zwei Finger: zoomen und drehen</div>
+
+<div id="ui">
+  <div class="card" id="more">
+    <div class="row"><span>Darstellung</span>
+      <div class="seg" id="mode">
+        <button data-m="orig">Original</button><button data-m="gray">Grau</button><button data-m="edge">Umrisse</button>
+      </div>
+    </div>
+    <div class="row" id="rowDet"><span>Linien</span>
+      <input type="range" id="det" min="1" max="100" value="60" aria-label="Linien-Detail">
+    </div>
+    <div class="row" id="rowCol"><span>Linienfarbe</span>
+      <div class="sw" id="col"></div>
+    </div>
+    <div class="tg">
+      <button id="bFlip"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7 3 17h5zM16 7l5 10h-5z"/></svg>Spiegeln</button>
+      <button id="bGrid"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg>Raster</button>
+      <button id="bTorch" hidden><svg viewBox="0 0 24 24"><path d="M8 2h8v4l-2 4v11h-4V10L8 6zM8 6h8"/></svg>Licht</button>
+      <button id="bCam"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><path d="M9 13a3 3 0 0 1 5-2l1 1M15 14a3 3 0 0 1-5 2l-1-1"/></svg>Kamera</button>
+      <button id="bRot"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v5h-5"/></svg>Drehen 90°</button>
+      <button id="bFit"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Einpassen</button>
+      <button id="bHide"><svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a16 16 0 0 1-2.4 3M6.6 7.6C4.3 9.2 3 12 3 12s4 6 9 6a9 9 0 0 0 4-.9"/><path d="M9.9 10a3 3 0 0 0 4.1 4.1"/></svg>Ausblenden</button>
+      <button id="bNew"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>Neues Bild</button>
+    </div>
+  </div>
+
+  <div class="card" id="bar">
+    <button class="ib" id="bImg" aria-label="Bild wählen"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg></button>
+    <label class="op"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>
+      <input type="range" id="opa" min="5" max="100" value="50" aria-label="Deckkraft"><output id="opaV">50 %</output></label>
+    <button class="ib" id="bLock" aria-label="Bild sperren"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path id="shackle" d="M8 11V7a4 4 0 0 1 8 0"/></svg></button>
+    <button class="ib" id="bMore" aria-label="Einstellungen"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+  </div>
+</div>
+
+<button id="peek" aria-label="Leiste zeigen"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+
+<div id="start">
+  <div class="art" aria-hidden="true">
+    <svg viewBox="0 0 320 300">
+      <defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3a43"/><stop offset="1" stop-color="#26262c"/></linearGradient></defs>
+      <ellipse cx="160" cy="276" rx="130" ry="14" fill="#000" opacity=".35"/>
+      <path d="M30 250 70 150h220l-40 100z" fill="#f3f1ec"/>
+      <path d="M30 250h220v8H30z" fill="#d4d0c8"/>
+      <path d="M118 212c10-26 40-38 62-28 18 8 20 28 6 36-12 7-32 4-48 0" fill="none" stroke="#2a2a2e" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M150 214c8-14 22-18 30-12" fill="none" stroke="#2a2a2e" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 6"/>
+      <g transform="rotate(-8 170 90)">
+        <rect x="96" y="20" width="148" height="132" rx="20" fill="url(#g1)"/>
+        <rect x="104" y="28" width="132" height="116" rx="13" fill="#15151a"/>
+        <path d="M128 118c10-26 40-38 62-28 18 8 20 28 6 36-12 7-32 4-48 0" fill="none" stroke="#ff5b35" stroke-width="3" stroke-linecap="round" opacity=".9"/>
+        <path d="M160 120c8-14 22-18 30-12" fill="none" stroke="#ff5b35" stroke-width="2.5" stroke-linecap="round" opacity=".9"/>
+        <circle cx="212" cy="52" r="7" fill="#2f2f36"/>
+      </g>
+      <g transform="rotate(32 236 210)">
+        <rect x="228" y="120" width="14" height="96" rx="3" fill="#ff5b35"/>
+        <path d="M228 216h14l-7 20z" fill="#e9c79f"/><path d="M233 230h4l-2 6z" fill="#2a2a2e"/>
+        <rect x="228" y="112" width="14" height="10" rx="2" fill="#c9c9cf"/>
+      </g>
+    </svg>
+  </div>
+  <h1>Nachzeichnen</h1>
+  <p>Die Kamera zeigt dein Papier, dein Bild liegt halbtransparent darüber. Stell das Handy fest über das Blatt und zeichne die Linien nach.</p>
+  <div id="err"></div>
+  <button class="btn pri" id="bStart"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>Kamera starten</button>
+  <button class="btn sec" id="bNoCam" hidden>Ohne Kamera weiter</button>
+  <button class="btn sec" id="bPick"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>Bild wählen</button>
+</div>
+
+<input type="file" id="file" accept="image/*">
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const stage = $('stage'), cam = $('cam'), ov = $('ov'), cx = ov.getContext('2d', {willReadFrequently: true});
+const hint = $('hint');
+const COLORS = ['#000000', '#ffffff', '#ff3b30', '#00c2ff'];
+const KEY = 'nachzeichnen.v1';
+
+// Einstellungen + Lage des Bildes
+const S = {opa: 50, mode: 'orig', det: 60, col: '#000000', flip: false, grid: false, lock: false,
+           x: 0, y: 0, s: 1, r: 0, facing: 'environment', ui: true};
+try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+
+let img = null, stream = null, wake = null, sample = false, base = null;
+
+/* ---------- Bild speichern (IndexedDB) ---------- */
+const db = () => new Promise((ok, no) => {
+  const q = indexedDB.open('nachzeichnen', 1);
+  q.onupgradeneeded = () => q.result.createObjectStore('img');
+  q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error);
+});
+async function putImg(blob) {
+  try { const d = await db(); d.transaction('img', 'readwrite').objectStore('img').put(blob, 'last'); } catch (e) {}
+}
+async function getImg() {
+  try {
+    const d = await db();
+    return await new Promise(ok => { const q = d.transaction('img').objectStore('img').get('last'); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); });
+  } catch (e) { return null; }
+}
+
+/* ---------- Bild laden ---------- */
+async function loadBlob(blob, fresh) {
+  const url = URL.createObjectURL(blob);
+  const i = new Image();
+  i.src = url;
+  try { await i.decode(); } catch (e) { flash('Dieses Bild konnte nicht geöffnet werden.'); return; }
+  img = i; base = null;
+  render();
+  if (fresh) fit();
+  place();
+}
+
+function fit() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  S.s = Math.min(w * .9 / ov.width, h * .75 / ov.height);
+  S.x = 0; S.y = -h * .04; S.r = 0;
+  place(); save();
+}
+
+/* ---------- Bild aufbereiten: Original / Grau / Umrisse ---------- */
+function render() {
+  if (!img) return;
+  const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+  ov.width = w; ov.height = h;
+  cx.clearRect(0, 0, w, h);
+  cx.drawImage(img, 0, 0, w, h);
+  if (S.mode === 'orig') return;
+
+  let d;
+  try { d = cx.getImageData(0, 0, w, h); } catch (e) { flash('Für dieses Bild geht nur „Original“'); return; }
+  const p = d.data, n = w * h;
+  if (!base) {
+    // Graustufen (Transparenz zählt als Weiß), dann leicht weichzeichnen
+    const g = new Float32Array(n), t = new Float32Array(n), b = new Float32Array(n);
+    for (let i = 0, j = 0; i < n; i++, j += 4) {
+      const a = p[j + 3] / 255;
+      g[i] = (0.299 * p[j] + 0.587 * p[j + 1] + 0.114 * p[j + 2]) * a + 255 * (1 - a);
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      t[i] = (g[x > 0 ? i - 1 : i] + g[i] + g[x < w - 1 ? i + 1 : i]) / 3;
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      b[i] = (t[y > 0 ? i - w : i] + t[i] + t[y < h - 1 ? i + w : i]) / 3;
+    }
+    base = {g, b};
+  }
+
+  if (S.mode === 'gray') {
+    const g = base.g;
+    for (let i = 0, j = 0; i < n; i++, j += 4) {
+      const v = Math.max(0, Math.min(255, (g[i] - 128) * 1.25 + 128));
+      p[j] = p[j + 1] = p[j + 2] = v;
+    }
+    cx.putImageData(d, 0, 0);
+    return;
+  }
+
+  // Umrisse: Sobel-Kanten auf dem weichgezeichneten Bild
+  const b = base.b;
+  const t = 30 + (100 - S.det) * 4.2;          // höheres Detail = niedrigere Schwelle
+  const rgb = [1, 3, 5].map(o => parseInt(S.col.slice(o, o + 2), 16));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const j = (y * w + x) * 4;
+    let a = 0;
+    if (x > 0 && y > 0 && x < w - 1 && y < h - 1) {
+      const i = y * w + x;
+      const gx = -b[i - w - 1] - 2 * b[i - 1] - b[i + w - 1] + b[i - w + 1] + 2 * b[i + 1] + b[i + w + 1];
+      const gy = -b[i - w - 1] - 2 * b[i - w] - b[i - w + 1] + b[i + w - 1] + 2 * b[i + w] + b[i + w + 1];
+      a = Math.max(0, Math.min(255, (Math.hypot(gx, gy) - t) * 3));
+    }
+    p[j] = rgb[0]; p[j + 1] = rgb[1]; p[j + 2] = rgb[2]; p[j + 3] = a;
+  }
+  cx.putImageData(d, 0, 0);
+}
+
+/* ---------- Lage auf dem Bildschirm ---------- */
+function place() {
+  ov.style.opacity = S.opa / 100;
+  ov.style.transform =
+    `translate(${S.x}px,${S.y}px) rotate(${S.r}rad) scale(${S.s * (S.flip ? -1 : 1)},${S.s}) translate(${-ov.width / 2}px,${-ov.height / 2}px)`;
+}
+
+/* ---------- Gesten: 1 Finger schieben, 2 Finger zoomen + drehen ---------- */
+const pts = new Map();
+let prev = null;
+const pair = () => {
+  const [a, b] = [...pts.values()];
+  return {mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, d: Math.hypot(b.x - a.x, b.y - a.y), a: Math.atan2(b.y - a.y, b.x - a.x)};
+};
+stage.addEventListener('pointerdown', e => {
+  if (S.lock || !img) { if (S.lock) flash('Gesperrt – zum Verschieben das Schloss lösen'); return; }
+  try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+  pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  prev = pts.size === 2 ? pair() : null;
+  hint.classList.add('off');
+});
+stage.addEventListener('pointermove', e => {
+  if (!pts.has(e.pointerId)) return;
+  const o = pts.get(e.pointerId);
+  if (pts.size === 1) {
+    S.x += e.clientX - o.x; S.y += e.clientY - o.y;
+    o.x = e.clientX; o.y = e.clientY;
+  } else if (pts.size === 2) {
+    o.x = e.clientX; o.y = e.clientY;
+    const q = pair();
+    if (prev && prev.d > 0) {
+      const k = q.d / prev.d, da = q.a - prev.a;
+      const ox = stage.clientWidth / 2, oy = stage.clientHeight / 2;
+      // Punkt unter den Fingern bleibt unter den Fingern
+      const vx = ox + S.x - prev.mx, vy = oy + S.y - prev.my;
+      const c = Math.cos(da), s = Math.sin(da);
+      S.x = q.mx + (vx * c - vy * s) * k - ox;
+      S.y = q.my + (vx * s + vy * c) * k - oy;
+      S.s = Math.max(.05, Math.min(40, S.s * k));
+      S.r += da;
+    }
+    prev = q;
+  }
+  place();
+});
+const up = e => {
+  if (!pts.delete(e.pointerId)) return;
+  prev = pts.size === 2 ? pair() : null;
+  save();
+};
+stage.addEventListener('pointerup', up);
+stage.addEventListener('pointercancel', up);
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('dblclick', e => e.preventDefault());
+
+/* ---------- Kamera ---------- */
+async function startCam() {
+  const err = $('err');
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    err.textContent = 'Die Kamera funktioniert nur, wenn die App über https:// geöffnet wird.';
+    err.classList.add('show');
+    return false;
+  }
+  stopCam();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {facingMode: {ideal: S.facing}, width: {ideal: 1920}, height: {ideal: 1080}}
+    });
+  } catch (e) {
+    err.textContent = e.name === 'NotAllowedError'
+      ? 'Kein Kamerazugriff. Erlaube ihn unter Einstellungen › Safari › Kamera (oder im aA-Menü der Adressleiste) und versuch es nochmal.'
+      : 'Die Kamera ließ sich nicht starten (' + e.name + ').';
+    err.classList.add('show');
+    return false;
+  }
+  cam.srcObject = stream;
+  cam.classList.toggle('mirror', S.facing === 'user');
+  try { await cam.play(); } catch (e) {}
+  const tr = stream.getVideoTracks()[0];
+  const caps = tr.getCapabilities ? tr.getCapabilities() : {};
+  $('bTorch').hidden = !caps.torch;
+  $('bTorch').classList.remove('on');
+  keepAwake();
+  return true;
+}
+function stopCam() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+}
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !$('start').classList.contains('gone')) return;
+  keepAwake();
+  if (!stream || stream.getVideoTracks().every(t => t.readyState === 'ended')) startCam();
+});
+
+/* ---------- Bedienelemente ---------- */
+let ht;
+function flash(t) {
+  hint.textContent = t; hint.classList.remove('off');
+  clearTimeout(ht); ht = setTimeout(() => hint.classList.add('off'), 2600);
+}
+
+function sync() {
+  $('opa').value = S.opa; $('opaV').textContent = S.opa + ' %';
+  document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', b.dataset.m === S.mode));
+  $('det').value = S.det;
+  $('rowDet').style.display = $('rowCol').style.display = S.mode === 'edge' ? '' : 'none';
+  document.querySelectorAll('#col button').forEach(b => b.classList.toggle('on', b.dataset.c === S.col));
+  $('bFlip').classList.toggle('on', S.flip);
+  $('bGrid').classList.toggle('on', S.grid);
+  $('grid').classList.toggle('on', S.grid);
+  $('bLock').classList.toggle('on', S.lock);
+  $('bLock').setAttribute('aria-label', S.lock ? 'Bild entsperren' : 'Bild sperren');
+  $('shackle').setAttribute('d', S.lock ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 8 0');
+  $('ui').classList.toggle('hide', !S.ui);
+  $('peek').classList.toggle('show', !S.ui);
+}
+
+$('col').innerHTML = COLORS.map(c => `<button data-c="${c}" style="background:${c}" aria-label="Linienfarbe ${c}"></button>`).join('');
+
+$('opa').addEventListener('input', e => { S.opa = +e.target.value; $('opaV').textContent = S.opa + ' %'; place(); save(); });
+$('mode').addEventListener('click', e => {
+  const m = e.target.closest('button')?.dataset.m; if (!m) return;
+  S.mode = m; render(); place(); sync(); save();
+});
+let dt;
+$('det').addEventListener('input', e => { S.det = +e.target.value; clearTimeout(dt); dt = setTimeout(() => { render(); save(); }, 60); });
+$('col').addEventListener('click', e => {
+  const c = e.target.closest('button')?.dataset.c; if (!c) return;
+  S.col = c; render(); sync(); save();
+});
+$('bFlip').onclick = () => { S.flip = !S.flip; place(); sync(); save(); };
+$('bGrid').onclick = () => { S.grid = !S.grid; sync(); save(); };
+$('bRot').onclick = () => { S.r = Math.round((S.r + Math.PI / 2) / (Math.PI / 2)) * (Math.PI / 2); place(); save(); };
+$('bFit').onclick = () => { if (img) fit(); };
+$('bLock').onclick = () => { S.lock = !S.lock; pts.clear(); sync(); save(); flash(S.lock ? 'Bild gesperrt' : 'Bild lässt sich wieder bewegen'); };
+$('bMore').onclick = () => { const m = $('more').classList.toggle('open'); $('bMore').classList.toggle('on', m); };
+$('bHide').onclick = () => { S.ui = false; $('more').classList.remove('open'); $('bMore').classList.remove('on'); sync(); save(); };
+$('peek').onclick = () => { S.ui = true; sync(); save(); };
+$('bCam').onclick = async () => { S.facing = S.facing === 'environment' ? 'user' : 'environment'; save(); await startCam(); };
+$('bTorch').onclick = async () => {
+  const tr = stream?.getVideoTracks()[0]; if (!tr) return;
+  const on = !$('bTorch').classList.contains('on');
+  try { await tr.applyConstraints({advanced: [{torch: on}]}); $('bTorch').classList.toggle('on', on); } catch (e) { flash('Licht wird hier nicht unterstützt'); }
+};
+
+const pick = () => $('file').click();
+$('bImg').onclick = pick; $('bNew').onclick = pick; $('bPick').onclick = pick;
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  sample = false;
+  await loadBlob(f, true);
+  putImg(f);
+  if (!$('start').classList.contains('gone')) $('bStart').click();
+});
+
+$('bStart').onclick = async () => {
+  $('err').classList.remove('show');
+  const ok = await startCam();
+  if (!ok) { $('bNoCam').hidden = false; return; }   // Fehler bleibt sichtbar
+  enter();
+};
+$('bNoCam').onclick = () => enter();
+function enter() {
+  $('start').classList.add('gone');
+  flash(sample ? 'Beispielbild – tippe auf das Bild-Symbol für dein eigenes' : 'Ein Finger: verschieben · zwei Finger: zoomen und drehen');
+}
+
+addEventListener('resize', place);
+
+/* ---------- Beispielbild, falls noch keins gewählt ---------- */
+const SAMPLE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="1200" height="1200">
+<g fill="none" stroke="#1d1d1f" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+<path d="M300 560V300"/>
+<path d="M300 470c-40-10-110-20-150-80 60-10 120 20 150 80z" fill="#9cc58a"/>
+<path d="M300 420c40-20 100-30 150-90-60-5-120 25-150 90z" fill="#9cc58a"/>
+<g fill="#f4b6c2">
+<path d="M300 300c-30-40-30-100 0-140 30 40 30 100 0 140z"/>
+<path d="M300 300c-50-5-100-40-110-90 50 0 95 40 110 90z"/>
+<path d="M300 300c50-5 100-40 110-90-50 0-95 40-110 90z"/>
+<path d="M300 300c-45 20-105 15-140-20 40-25 100-15 140 20z"/>
+<path d="M300 300c45 20 105 15 140-20-40-25-100-15-140 20z"/>
+</g>
+<circle cx="300" cy="275" r="26" fill="#f6d36b"/>
+<path d="M200 560h200"/>
+</g></svg>`;
+
+(async () => {
+  sync();
+  const last = await getImg();
+  if (last) await loadBlob(last, false);
+  else { sample = true; await loadBlob(new Blob([SAMPLE], {type: 'image/svg+xml'}), true); }
+  if (!S.ui) { S.ui = true; sync(); }
+})();
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>

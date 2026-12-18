@@ -1,0 +1,16 @@
+{
+  "name": "Nachzeichnen",
+  "short_name": "Nachzeichnen",
+  "description": "Kamera mit halbtransparentem Bild darüber – zum Abpausen auf Papier.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#121215",
+  "theme_color": "#141416",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
